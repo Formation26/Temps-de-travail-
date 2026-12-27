@@ -207,7 +207,8 @@ textarea.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;min-height
   <div class="titlebar">▦ <span>Planning</span></div>
   <div class="content">
     <div class="month"><button onclick="shiftMonth(-1)" aria-label="Mois précédent">‹</button><span id="monthLabel"></span><button onclick="shiftMonth(1)" aria-label="Mois suivant">›</button></div>
-    <button class="secondary" style="margin-bottom:12px" onclick="remindMonth()">🔔 Ajouter les rappels du mois à mon calendrier</button>
+    <button class="secondary" style="margin-bottom:8px" onclick="remindMonth('all')">🔔 Tous les rappels du mois</button>
+    <div class="two" style="margin-bottom:12px"><button class="secondary" onclick="remindMonth('jour')">☀️ Gardes jour</button><button class="secondary" onclick="remindMonth('nuit')">🌙 Gardes nuit</button></div>
     <div class="dow"><div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div></div>
     <div id="cal" class="cal"></div>
     <div class="legend"><span style="color:var(--spp-fg)">SPP</span><span style="color:var(--form-fg)">Formation</span><span style="color:var(--credit-fg)">Réunion / Crédit</span><span style="color:var(--spv-fg)">SPV</span><span style="color:var(--astr-fg)">Astreinte</span><span style="color:var(--conge-fg)">Congé</span></div>
@@ -271,10 +272,10 @@ textarea.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;min-height
     <div class="card"><h2>Mon profil</h2>
       <label for="sName">Prénom</label><input id="sName" type="text" autocomplete="off">
       <div class="field2"><div><label for="sGrade">Grade</label><input id="sGrade" type="text"></div><div><label for="sService">Service</label><input id="sService" type="text"></div></div>
-      <div class="field2"><div><label for="sObj">Objectif annuel (h)</label><input id="sObj" type="text" inputmode="decimal"></div><div><label for="sGarde">Durée d'une garde (h)</label><input id="sGarde" type="text" inputmode="decimal"></div></div>
+      <div class="field2"><div><label for="sObj">Objectif annuel (h) — <span id="sObjYear"></span></label><input id="sObj" type="text" inputmode="decimal"></div><div><label for="sGarde">Durée d'une garde (h)</label><input id="sGarde" type="text" inputmode="decimal"></div></div>
       <div class="field2"><div><label for="sMois">Objectif mensuel (gardes)</label><input id="sMois" type="text" inputmode="decimal"></div><div></div></div>
       <div class="hint" id="moisHint"></div>
-      <label for="sCarry">Heures déjà effectuées avant d'utiliser l'appli (année en cours)</label><input id="sCarry" type="text" inputmode="decimal" placeholder="Ex : 480 ou 480h30">
+      <label for="sCarry">Heures déjà effectuées avant d'utiliser l'appli (<span id="sCarryYear"></span>)</label><input id="sCarry" type="text" inputmode="decimal" placeholder="Ex : 480 ou 480h30">
       <div class="hint">Ajouté au réalisé et au prévisionnel de l'année en cours, pour ne pas saisir tout l'historique.</div>
       <button class="primary gap" style="margin-top:16px" onclick="saveSettings()">✓ Enregistrer les réglages</button>
     </div>
@@ -338,12 +339,15 @@ var catOf=function(a){var t=typeOf(a.type),c=t?t.cat:'spp';if(a.counter==='SPV'&
 /* ---------- Données ---------- */
 var KEY='mtspp_v4',storageOK=true;
 var uid=function(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)};
-function defaults(){return {settings:{name:'',grade:'',service:'',objective:1529,gardeH:12,gardesMois:0,mensuelPerso:false,carry:0,carryYear:new Date().getFullYear()},activities:[],updatedAt:0,unsynced:false}}
+function defaults(){return {settings:{name:'',grade:'',service:'',objective:1529,gardeH:12,gardesMois:0,mensuelPerso:false,objByYear:{},carryByYear:{}},activities:[],updatedAt:0,unsynced:false}}
+function cleanMap(m){var r={};if(m&&typeof m==='object'){Object.keys(m).forEach(function(k){var v=+m[k];if(/^\d{4}$/.test(k)&&v>0)r[k]=v})}return r}
 function normalize(s){
   var d=defaults(),o=s&&typeof s==='object'?s:{};
   var st=Object.assign({},d.settings,o.settings||{});
   st.objective=+st.objective>0?+st.objective:d.settings.objective;
-  st.gardeH=+st.gardeH>0?+st.gardeH:12;st.gardesMois=+st.gardesMois>0?+st.gardesMois:0;st.mensuelPerso=st.mensuelPerso===true&&st.gardesMois>0;st.carry=+st.carry>0?+st.carry:0;st.carryYear=+st.carryYear||new Date().getFullYear();
+  st.gardeH=+st.gardeH>0?+st.gardeH:12;st.gardesMois=+st.gardesMois>0?+st.gardesMois:0;st.mensuelPerso=st.mensuelPerso===true&&st.gardesMois>0;st.objByYear=cleanMap(st.objByYear);st.carryByYear=cleanMap(st.carryByYear);
+  if(+st.carry>0&&+st.carryYear>0&&!(st.carryByYear[st.carryYear]>0))st.carryByYear[st.carryYear]=+st.carry;
+  st.carry=0;delete st.carryYear;
   var acts=(Array.isArray(o.activities)?o.activities:[]).filter(function(a){return a&&/^\d{4}-\d{2}-\d{2}$/.test(a.date)&&+a.h>=0}).map(function(a){
     var ty=typeOf(String(a.type||'Garde SPP'));return {id:a.id||uid(),date:a.date,type:String(a.type||'Garde SPP'),h:+a.h,counter:ty?ty.c:(a.counter==='SPV'?'SPV':'SPP'),comment:String(a.comment||'')}});
   return {settings:st,activities:acts,updatedAt:+o.updatedAt||0,unsynced:!!o.unsynced};
@@ -377,7 +381,7 @@ function fmtShortDate(ds){var d=parseYmd(ds);return DAYS[d.getDay()].slice(0,3)+
 
 /* ---------- Calculs ---------- */
 function stats(year){
-  var t=todayStr(),y=String(year),r={real:0,plan:0,fut:0,mCount:Array(12).fill(0),form:0,spv:0,gardes:0,gardesH:0,jour:0,nuit:0,spvGardes:0,spvAstr:0,spvForm:0,credit:0,mReal:Array(12).fill(0),mPlan:Array(12).fill(0)};
+  var t=todayStr(),y=String(year),r={real:0,plan:0,fut:0,carry:0,mCount:Array(12).fill(0),form:0,spv:0,gardes:0,gardesH:0,jour:0,nuit:0,spvGardes:0,spvAstr:0,spvForm:0,credit:0,mReal:Array(12).fill(0),mPlan:Array(12).fill(0)};
   state.activities.forEach(function(a){
     if(a.date.slice(0,4)!==y)return;
     var g=gOf(a);
@@ -390,10 +394,11 @@ function stats(year){
     if(c==='credit')r.credit+=a.h;
     if(g==='jour'||g==='nuit'||g==='garde'){r.gardes++;r.gardesH+=a.h;if(g==='jour')r.jour++;if(g==='nuit')r.nuit++}
   });
-  if(+year===state.settings.carryYear&&state.settings.carry>0){r.real+=state.settings.carry;r.plan+=state.settings.carry}
+  var cy0=+(state.settings.carryByYear||{})[year];if(cy0>0){r.real+=cy0;r.plan+=cy0;r.carry=cy0}
   return r;
 }
-function gm(s){return s.mensuelPerso&&s.gardesMois>0?s.gardesMois:s.objective/(12*s.gardeH)}
+function objOf(s,y){var v=+((s.objByYear||{})[y]);return v>0?v:s.objective}
+function gm(s,y){return s.mensuelPerso&&s.gardesMois>0?s.gardesMois:objOf(s,y)/(12*s.gardeH)}
 function fmtG(x){return (Math.round(x*100)/100).toLocaleString('fr-FR',{maximumFractionDigits:2})}
 function monthsElapsed(year){var c=new Date(),y=+year;if(y<c.getFullYear())return 12;if(y>c.getFullYear())return 0;return c.getMonth()}
 function monthsElapsedProrated(year){
@@ -444,7 +449,7 @@ function renderYearSel(){
 }
 function setYear(y){viewYear=y;renderYearSel();if(current==='home')renderHome();if(current==='year')renderYear()}
 function renderHome(){
-  var s=state.settings,st=stats(viewYear),o=s.objective;
+  var s=state.settings,st=stats(viewYear),o=objOf(s,viewYear);
   $('hello').textContent='Bonjour'+(s.name?' '+s.name:'');
   $('grade').textContent=s.grade||'';$('service').textContent=s.service||'';
   renderYearSel();
@@ -454,24 +459,24 @@ function renderHome(){
   $('objBig').textContent=fmtH(o);
   $('mReal').textContent=fmtH(st.real);
   $('mRest').textContent=fmtH(Math.max(0,o-st.real));
-  var cm=new Date().getMonth(),paceMois=gm(s)*s.gardeH,fc=0,touched=0,untouched=0;
+  var cy=new Date().getFullYear(),cm=viewYear<cy?11:viewYear>cy?-1:new Date().getMonth(),paceMois=gm(s,viewYear)*s.gardeH,fc=st.carry,touched=0,untouched=0;
   for(var mi=0;mi<12;mi++){
     if(mi<=cm||st.mCount[mi]>0){fc+=st.mPlan[mi];if(mi>cm)touched++;}
     else{fc+=paceMois;untouched++;}
   }
   $('mPlan').textContent=fmtH(fc);
-  $('fnote').textContent=untouched>0?'Prévisionnel = tes mois déjà saisis ('+touched+' mois à venir renseignés) + '+untouched+' mois non renseignés estimés à '+fmtG(gm(s))+' gardes.':'Prévisionnel = uniquement tes mois déjà saisis, du réalisé à décembre.';
+  $('fnote').textContent=untouched>0?'Prévisionnel = tes mois déjà saisis ('+touched+' mois à venir renseignés) + '+untouched+' mois non renseignés estimés à '+fmtG(gm(s,viewYear))+' gardes.':(viewYear<cy?'Année terminée : le prévisionnel correspond au réalisé.':'Prévisionnel = uniquement tes mois déjà saisis, du réalisé à décembre.');
   var gap=fc-o;$('mGap').textContent=fmtSigned(gap);$('mGap').className=gap>=-0.004?'pos':'neg';
   var mo=monthsElapsedProrated(viewYear),b='';
   if(mo>0){
-    var exp=gm(s)*s.gardeH*mo,adv=st.real-exp,n=Math.round(Math.abs(adv/s.gardeH));
+    var exp=gm(s,viewYear)*s.gardeH*mo,adv=st.real-exp,n=Math.round(Math.abs(adv/s.gardeH));
     if(n<1)b='<div class="banner ok"><span>♻️ Dans le rythme de l\'objectif</span><span>'+fmtSigned(adv)+'</span></div>';
     else{
       var w=n>1?'gardes':'garde';
       b=adv>0?'<div class="banner ok"><span>♻️ + '+n+' '+w+' d\'avance</span><span>'+fmtH(adv)+'</span></div>'
              :'<div class="banner late"><span>⏳ '+n+' '+w+' de retard</span><span>'+fmtH(-adv)+'</span></div>';
     }
-    b+='<div class="note">Attendu à ce jour : '+fmtG(gm(s)*mo)+' gardes ('+fmtG(gm(s))+' par mois × '+fmtG(mo)+' mois écoulés, mois en cours compté au prorata) = '+fmtH(exp)+'. Ton avance exacte : '+fmtG(adv/s.gardeH)+' garde(s).</div>';
+    b+='<div class="note">Attendu à ce jour : '+fmtG(gm(s,viewYear)*mo)+' gardes ('+fmtG(gm(s,viewYear))+' par mois × '+fmtG(mo)+' mois écoulés, mois en cours compté au prorata) = '+fmtH(exp)+'. Ton avance exacte : '+fmtG(adv/s.gardeH)+' garde(s).</div>';
   }
   $('banner').innerHTML=b;
   var t=todayStr(),up=state.activities.filter(function(a){return a.date>=t}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0}).slice(0,4);
@@ -588,11 +593,11 @@ function deleteActivity(){
 /* ---------- Année ---------- */
 function shiftYear(d){setYear(viewYear+d)}
 function renderYear(){
-  var st=stats(viewYear),o=state.settings.objective;
+  var st=stats(viewYear),o=objOf(state.settings,viewYear);
   $('yearLabel').textContent=viewYear;
   $('yObj').textContent='🎯 '+fmtH(o);$('yReal').textContent=fmtH(st.real);$('yRest').textContent=fmtH(Math.max(0,o-st.real));
   $('yBar').style.width=(o>0?Math.min(100,st.real/o*100):0)+'%';
-  var cur=new Date(),curM=cur.getFullYear()===viewYear?cur.getMonth():-1,tgt=gm(state.settings)*state.settings.gardeH;
+  var cur=new Date(),curM=cur.getFullYear()===viewYear?cur.getMonth():-1,tgt=gm(state.settings,viewYear)*state.settings.gardeH;
   $('monthRows').innerHTML=MONTHS.map(function(n,i){
     var r=st.mReal[i],p=st.mPlan[i],empty=st.mCount[i]===0,g=p-tgt;
     return '<tr'+(i===curM?' class="now"':'')+'><td>'+n+'</td><td class="'+(empty?'dim':'')+'">'+(empty?'–':fmtN(r)+' h')+'</td><td class="'+(empty?'dim':'')+'">'+(empty?'–':fmtN(p)+' h')+'</td><td class="'+(empty?'dim':g>=-0.004?'pos':'neg')+'">'+(empty?'–':(g>0.004?'+':g<-0.004?'−':'')+fmtN(Math.abs(g))+' h')+'</td></tr>';
@@ -604,7 +609,7 @@ function renderYear(){
 /* ---------- Réglages & sauvegarde ---------- */
 function fillSettings(){
   var s=state.settings;$('sName').value=s.name;$('sGrade').value=s.grade;$('sService').value=s.service;
-  $('sObj').value=String(s.objective).replace('.',',');$('sMois').value=s.mensuelPerso?String(s.gardesMois).replace('.',','):'';$('sMois').placeholder='Auto : '+fmtG(gm(s));$('moisHint').textContent='Laisse vide pour un calcul automatique : objectif annuel ÷ durée d\'une garde ÷ 12 = '+fmtG(gm(s))+' gardes par mois.';$('sCarry').value=s.carry?String(s.carry).replace('.',','):'';$('sGarde').value=String(s.gardeH).replace('.',',');
+  $('sObjYear').textContent=viewYear;$('sCarryYear').textContent='année '+viewYear;$('sObj').value=String(objOf(s,viewYear)).replace('.',',');$('sMois').value=s.mensuelPerso?String(s.gardesMois).replace('.',','):'';$('sMois').placeholder='Auto : '+fmtG(gm(s,viewYear));$('moisHint').textContent='Laisse vide pour un calcul automatique : objectif annuel ÷ durée d\'une garde ÷ 12 = '+fmtG(gm(s,viewYear))+' gardes par mois.';var cv=+(s.carryByYear||{})[viewYear];$('sCarry').value=cv>0?String(cv).replace('.',','):'';$('sGarde').value=String(s.gardeH).replace('.',',');
 }
 function saveSettings(){
   var o=parseH($('sObj').value),g=parseH($('sGarde').value);
@@ -614,7 +619,9 @@ function saveSettings(){
   if(mv!==''&&!(gmv>0&&gmv<=40)){toast('Objectif mensuel invalide');return}
   var cr=$('sCarry').value.trim()===''?0:parseH($('sCarry').value);
   if(!(cr>=0)){toast('Heures déjà effectuées invalides');return}
-  state.settings={name:$('sName').value.trim(),grade:$('sGrade').value.trim(),service:$('sService').value.trim(),objective:o,gardeH:g,gardesMois:gmv,mensuelPerso:mv!=='',carry:cr,carryYear:new Date().getFullYear()};
+  var ob=Object.assign({},state.settings.objByYear||{}),cb=Object.assign({},state.settings.carryByYear||{});
+  ob[viewYear]=o;if(cr>0)cb[viewYear]=cr;else delete cb[viewYear];
+  state.settings={name:$('sName').value.trim(),grade:$('sGrade').value.trim(),service:$('sService').value.trim(),objective:state.settings.objective,gardeH:g,gardesMois:gmv,mensuelPerso:mv!=='',objByYear:ob,carryByYear:cb};
   persist();toast('Réglages enregistrés ✓');go('home');
 }
 function backupJSON(){return JSON.stringify({app:'mon-temps-spp',version:3,exportedAt:new Date().toISOString(),settings:state.settings,activities:state.activities},null,1)}
@@ -656,12 +663,13 @@ function icsDate(ds){return ds.replace(/-/g,'')}
 function icsNextDay(ds){var d=parseYmd(ds);d.setDate(d.getDate()+1);return ymd(d).replace(/-/g,'')}
 function icsStamp(){return new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z'}
 function buildIcsEvent(a){
-  return ['BEGIN:VEVENT','UID:'+a.id+'@montempsspp','DTSTAMP:'+icsStamp(),
+  var g=gOf(a),emoji=g==='jour'?'☀️ ':g==='nuit'?'🌙 ':'',color=g==='jour'?'yellow':g==='nuit'?'blue':'';
+  var ev=['BEGIN:VEVENT','UID:'+a.id+'@montempsspp','DTSTAMP:'+icsStamp(),
     'DTSTART;VALUE=DATE:'+icsDate(a.date),'DTEND;VALUE=DATE:'+icsNextDay(a.date),
-    'SUMMARY:'+icsEsc(a.type+' ('+fmtH(a.h)+')'),
-    'DESCRIPTION:'+icsEsc('Compteur '+a.counter+(a.comment?' — '+a.comment:'')),
-    'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc('Demain : '+a.type),'TRIGGER:-P1D','END:VALARM',
-    'END:VEVENT'];
+    'SUMMARY:'+icsEsc(emoji+a.type+' ('+fmtH(a.h)+')'),
+    'DESCRIPTION:'+icsEsc('Compteur '+a.counter+(a.comment?' — '+a.comment:''))];
+  if(color)ev.push('COLOR:'+color);
+  return ev.concat(['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc('Demain : '+a.type),'TRIGGER:-P1D','END:VALARM','END:VEVENT']);
 }
 function buildIcs(a){
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//MonTempsSPP//FR','CALSCALE:GREGORIAN'].concat(buildIcsEvent(a)).concat(['END:VCALENDAR']).join('\r\n');
@@ -676,14 +684,22 @@ function remindActivity(id){
   openIcs(buildIcs(a),'rappel-'+a.date+'.ics');
   toast('Fichier téléchargé : ouvre-le depuis Fichiers > Téléchargements pour l\'ajouter à ton calendrier');
 }
-function remindMonth(){
+function remindMonth(kind){
+  kind=kind||'all';
   var t=todayStr(),prefix=calY+'-'+pad(calM+1)+'-',
-      list=state.activities.filter(function(a){return a.date.indexOf(prefix)===0&&a.date>=t&&a.h>0});
-  if(!list.length){toast('Aucune activité à venir ce mois-ci');return}
+      list=state.activities.filter(function(a){
+        if(a.date.indexOf(prefix)!==0||a.date<t||!(a.h>0))return false;
+        var g=gOf(a);
+        return kind==='all'||g===kind;
+      });
+  var label=kind==='jour'?'gardes jour':kind==='nuit'?'gardes nuit':'activités';
+  if(!list.length){toast('Aucune '+label+' à venir ce mois-ci');return}
   var body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//MonTempsSPP//FR','CALSCALE:GREGORIAN'];
+  if(kind==='jour')body.push('X-WR-CALNAME:Gardes jour','X-APPLE-CALENDAR-COLOR:#F5C400');
+  if(kind==='nuit')body.push('X-WR-CALNAME:Gardes nuit','X-APPLE-CALENDAR-COLOR:#1476E8');
   list.forEach(function(a){body=body.concat(buildIcsEvent(a))});
   body.push('END:VCALENDAR');
-  openIcs(body.join('\r\n'),'rappels-'+calY+'-'+pad(calM+1)+'.ics');
+  openIcs(body.join('\r\n'),'rappels-'+(kind==='all'?'':kind+'-')+calY+'-'+pad(calM+1)+'.ics');
   toast('Fichier téléchargé : ouvre-le depuis Fichiers > Téléchargements pour ajouter les '+list.length+' rappels');
 }
 
