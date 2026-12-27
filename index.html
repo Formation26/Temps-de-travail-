@@ -326,12 +326,13 @@ var TYPES=[
   {k:'Stagiaire',h:10,c:'SPP',cat:'form',g:'',ico:'🟢',s:'Stagiaire'},
   {k:'Réunion / Crédit',h:2,c:'SPP',cat:'credit',g:'',ico:'👥',s:'Réunion / Crédit'},
   {k:'Congé',h:0,c:'SPP',cat:'conge',g:'',ico:'🌴',s:'Congé'},
-  {k:'Garde SPV 12 h',h:12,c:'SPV',cat:'spv',g:'garde',ico:'🧑‍🚒',s:'Garde 12 h'},
+  {k:'Garde jour SPV',h:12,c:'SPV',cat:'spv',g:'jour',ico:'☀️',s:'Garde jour'},
+  {k:'Garde nuit SPV',h:12,c:'SPV',cat:'spv',g:'nuit',ico:'🌙',s:'Garde nuit'},
   {k:'Garde SPV 24 h',h:24,c:'SPV',cat:'spv',g:'garde',ico:'🧑‍🚒',s:'Garde 24 h'},
   {k:'Astreinte SPV 12 h',h:12,c:'SPV',cat:'astr',g:'astr',ico:'📟',s:'Astreinte 12 h'},
   {k:'Formation SPV',h:8,c:'SPV',cat:'spv',g:'formspv',ico:'🎓',s:'Formation SPV'}
 ];
-var LEGACY=[{k:'Garde SPP',h:12,c:'SPP',cat:'spp',g:'garde'},{k:'SPV',h:4,c:'SPV',cat:'spv',g:''}];
+var LEGACY=[{k:'Garde SPV 12 h',h:12,c:'SPV',cat:'spv',g:'garde'},{k:'Garde SPP',h:12,c:'SPP',cat:'spp',g:'garde'},{k:'SPV',h:4,c:'SPV',cat:'spv',g:''}];
 var typeOf=function(k){return TYPES.concat(LEGACY).filter(function(t){return t.k===k})[0]};
 var gOf=function(a){var t=typeOf(a.type);return t?t.g||'':''};
 var catOf=function(a){var t=typeOf(a.type),c=t?t.cat:'spp';if(a.counter==='SPV'&&c!=='astr')c='spv';return c};
@@ -349,7 +350,8 @@ function normalize(s){
   if(+st.carry>0&&+st.carryYear>0&&!(st.carryByYear[st.carryYear]>0))st.carryByYear[st.carryYear]=+st.carry;
   st.carry=0;delete st.carryYear;
   var acts=(Array.isArray(o.activities)?o.activities:[]).filter(function(a){return a&&/^\d{4}-\d{2}-\d{2}$/.test(a.date)&&+a.h>=0}).map(function(a){
-    var ty=typeOf(String(a.type||'Garde SPP'));return {id:a.id||uid(),date:a.date,type:String(a.type||'Garde SPP'),h:+a.h,counter:ty?ty.c:(a.counter==='SPV'?'SPV':'SPP'),comment:String(a.comment||'')}});
+    var tn=String(a.type||'Garde SPP');if(tn==='Garde SPV 12 h'){var cm0=String(a.comment||'');if(/GNV/.test(cm0))tn='Garde nuit SPV';else if(/GJV/.test(cm0))tn='Garde jour SPV'}
+    var ty=typeOf(tn);return {id:a.id||uid(),date:a.date,type:tn,h:+a.h,counter:ty?ty.c:(a.counter==='SPV'?'SPV':'SPP'),comment:String(a.comment||'')}});
   return {settings:st,activities:acts,updatedAt:+o.updatedAt||0,unsynced:!!o.unsynced};
 }
 function load(){
@@ -381,11 +383,11 @@ function fmtShortDate(ds){var d=parseYmd(ds);return DAYS[d.getDay()].slice(0,3)+
 
 /* ---------- Calculs ---------- */
 function stats(year){
-  var t=todayStr(),y=String(year),r={real:0,plan:0,fut:0,carry:0,mCount:Array(12).fill(0),form:0,spv:0,gardes:0,gardesH:0,jour:0,nuit:0,spvGardes:0,spvAstr:0,spvForm:0,credit:0,mReal:Array(12).fill(0),mPlan:Array(12).fill(0)};
+  var t=todayStr(),y=String(year),r={real:0,plan:0,fut:0,carry:0,mCount:Array(12).fill(0),form:0,spv:0,gardes:0,gardesH:0,jour:0,nuit:0,spvJour:0,spvNuit:0,spvGardes:0,spvAstr:0,spvForm:0,credit:0,mReal:Array(12).fill(0),mPlan:Array(12).fill(0)};
   state.activities.forEach(function(a){
     if(a.date.slice(0,4)!==y)return;
     var g=gOf(a);
-    if(a.counter==='SPV'){r.spv+=a.h;if(g==='garde')r.spvGardes++;if(g==='astr')r.spvAstr++;if(g==='formspv')r.spvForm++;return}
+    if(a.counter==='SPV'){r.spv+=a.h;if(g==='garde'||g==='jour'||g==='nuit')r.spvGardes++;if(g==='jour')r.spvJour++;if(g==='nuit')r.spvNuit++;if(g==='astr')r.spvAstr++;if(g==='formspv')r.spvForm++;return}
     var m=+a.date.slice(5,7)-1;
     r.plan+=a.h;r.mPlan[m]+=a.h;r.mCount[m]++;
     if(a.date<=t){r.real+=a.h;r.mReal[m]+=a.h}else r.fut+=a.h
@@ -490,9 +492,9 @@ function selectDate(ds){selected=ds;var d=parseYmd(ds);calY=d.getFullYear();calM
 /* ---------- Planning ---------- */
 function byDate(){var m={};state.activities.forEach(function(a){(m[a.date]=m[a.date]||[]).push(a)});return m}
 function tagLabel(c,list){
-  if(c!=='spp')return LABEL[c];
-  var l=list.filter(function(a){return catOf(a)==='spp'}),j=l.some(function(a){return gOf(a)==='jour'}),n=l.some(function(a){return gOf(a)==='nuit'}),o=l.some(function(a){var g=gOf(a);return g!=='jour'&&g!=='nuit'});
-  return !o&&(j||n)?(j?'☀️':'')+(n?'🌙':''):'SPP';
+  if(c!=='spp'&&c!=='spv')return LABEL[c];
+  var l=list.filter(function(a){return catOf(a)===c}),j=l.some(function(a){return gOf(a)==='jour'}),n=l.some(function(a){return gOf(a)==='nuit'}),o=l.some(function(a){var g=gOf(a);return g!=='jour'&&g!=='nuit'});
+  return !o&&(j||n)?(j?'☀️':'')+(n?'🌙':''):LABEL[c];
 }
 function renderCal(){
   $('monthLabel').textContent=MONTHS[calM]+' '+calY;
@@ -603,7 +605,7 @@ function renderYear(){
     return '<tr'+(i===curM?' class="now"':'')+'><td>'+n+'</td><td class="'+(empty?'dim':'')+'">'+(empty?'–':fmtN(r)+' h')+'</td><td class="'+(empty?'dim':'')+'">'+(empty?'–':fmtN(p)+' h')+'</td><td class="'+(empty?'dim':g>=-0.004?'pos':'neg')+'">'+(empty?'–':(g>0.004?'+':g<-0.004?'−':'')+fmtN(Math.abs(g))+' h')+'</td></tr>';
   }).join('');
   $('yForm').textContent=fmtH(st.form);$('yGardes').textContent=st.gardes+' ('+fmtH(st.gardesH)+')';$('ySppSub').textContent='☀️ '+st.jour+' jour · 🌙 '+st.nuit+' nuit';
-  $('ySpv').textContent=fmtH(st.spv);$('ySpvSub').textContent=st.spvGardes+' garde'+(st.spvGardes>1?'s':'')+' · '+st.spvAstr+' astreinte'+(st.spvAstr>1?'s':'')+' · '+st.spvForm+' formation'+(st.spvForm>1?'s':'')+' · hors SPP';$('yCredit').textContent=fmtH(st.credit);
+  $('ySpv').textContent=fmtH(st.spv);$('ySpvSub').textContent=st.spvGardes+' garde'+(st.spvGardes>1?'s':'')+' (☀️ '+st.spvJour+' · 🌙 '+st.spvNuit+') · '+st.spvAstr+' astreinte'+(st.spvAstr>1?'s':'')+' · '+st.spvForm+' formation'+(st.spvForm>1?'s':'')+' · hors SPP';$('yCredit').textContent=fmtH(st.credit);
 }
 
 /* ---------- Réglages & sauvegarde ---------- */
