@@ -256,6 +256,10 @@ textarea.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;min-height
       <table class="table"><thead><tr><th>Mois</th><th>Réalisé</th><th>Prévu</th><th>Écart</th></tr></thead><tbody id="monthRows"></tbody></table>
       <div class="note">Écart = prévu du mois − objectif mensuel (gardes par mois × durée d'une garde).</div>
     </div>
+    <div class="card"><h2>Gardes SPV par mois</h2>
+      <table class="table"><thead><tr><th>Mois</th><th>☀️ Jour</th><th>🌙 Nuit</th><th>Autres</th><th>Total</th></tr></thead><tbody id="spvRows"></tbody></table>
+      <div class="note">Nombre de gardes, réalisées et prévues. « Autres » = garde 24 h ou garde SPV sans jour/nuit précisé.</div>
+    </div>
     <div class="two">
       <div class="card"><div class="eyebrow">🎓 Formations</div><b id="yForm"></b></div>
       <div class="card"><div class="eyebrow">🚒 Gardes SPP</div><b id="yGardes"></b><small class="dim" style="display:block" id="ySppSub"></small></div>
@@ -383,11 +387,11 @@ function fmtShortDate(ds){var d=parseYmd(ds);return DAYS[d.getDay()].slice(0,3)+
 
 /* ---------- Calculs ---------- */
 function stats(year){
-  var t=todayStr(),y=String(year),r={real:0,plan:0,fut:0,carry:0,mCount:Array(12).fill(0),form:0,spv:0,gardes:0,gardesH:0,jour:0,nuit:0,spvJour:0,spvNuit:0,spvGardes:0,spvAstr:0,spvForm:0,credit:0,mReal:Array(12).fill(0),mPlan:Array(12).fill(0)};
+  var t=todayStr(),y=String(year),r={real:0,plan:0,fut:0,carry:0,mCount:Array(12).fill(0),form:0,spv:0,gardes:0,gardesH:0,jour:0,nuit:0,spvJour:0,spvNuit:0,mSpvJour:Array(12).fill(0),mSpvNuit:Array(12).fill(0),mSpvAutre:Array(12).fill(0),spvGardes:0,spvAstr:0,spvForm:0,credit:0,mReal:Array(12).fill(0),mPlan:Array(12).fill(0)};
   state.activities.forEach(function(a){
     if(a.date.slice(0,4)!==y)return;
     var g=gOf(a);
-    if(a.counter==='SPV'){r.spv+=a.h;if(g==='garde'||g==='jour'||g==='nuit')r.spvGardes++;if(g==='jour')r.spvJour++;if(g==='nuit')r.spvNuit++;if(g==='astr')r.spvAstr++;if(g==='formspv')r.spvForm++;return}
+    if(a.counter==='SPV'){r.spv+=a.h;var ms=+a.date.slice(5,7)-1;if(g==='garde'||g==='jour'||g==='nuit')r.spvGardes++;if(g==='jour'){r.spvJour++;r.mSpvJour[ms]++}if(g==='nuit'){r.spvNuit++;r.mSpvNuit[ms]++}if(g==='garde')r.mSpvAutre[ms]++;if(g==='astr')r.spvAstr++;if(g==='formspv')r.spvForm++;return}
     var m=+a.date.slice(5,7)-1;
     r.plan+=a.h;r.mPlan[m]+=a.h;r.mCount[m]++;
     if(a.date<=t){r.real+=a.h;r.mReal[m]+=a.h}else r.fut+=a.h
@@ -604,6 +608,12 @@ function renderYear(){
     var r=st.mReal[i],p=st.mPlan[i],empty=st.mCount[i]===0,g=p-tgt;
     return '<tr'+(i===curM?' class="now"':'')+'><td>'+n+'</td><td class="'+(empty?'dim':'')+'">'+(empty?'–':fmtN(r)+' h')+'</td><td class="'+(empty?'dim':'')+'">'+(empty?'–':fmtN(p)+' h')+'</td><td class="'+(empty?'dim':g>=-0.004?'pos':'neg')+'">'+(empty?'–':(g>0.004?'+':g<-0.004?'−':'')+fmtN(Math.abs(g))+' h')+'</td></tr>';
   }).join('');
+  var tj=0,tn=0,ta=0;
+  $('spvRows').innerHTML=MONTHS.map(function(n,i){
+    var j=st.mSpvJour[i],nu=st.mSpvNuit[i],au=st.mSpvAutre[i],tot=j+nu+au;tj+=j;tn+=nu;ta+=au;
+    var c=function(v){return '<td class="'+(v?'':'dim')+'">'+(v||'–')+'</td>'};
+    return '<tr'+(i===curM?' class="now"':'')+'><td>'+n+'</td>'+c(j)+c(nu)+c(au)+'<td class="'+(tot?'':'dim')+'"><b>'+(tot||'–')+'</b></td></tr>';
+  }).join('')+'<tr><td><b>Total</b></td><td><b>'+tj+'</b></td><td><b>'+tn+'</b></td><td><b>'+ta+'</b></td><td><b>'+(tj+tn+ta)+'</b></td></tr>';
   $('yForm').textContent=fmtH(st.form);$('yGardes').textContent=st.gardes+' ('+fmtH(st.gardesH)+')';$('ySppSub').textContent='☀️ '+st.jour+' jour · 🌙 '+st.nuit+' nuit';
   $('ySpv').textContent=fmtH(st.spv);$('ySpvSub').textContent=st.spvGardes+' garde'+(st.spvGardes>1?'s':'')+' (☀️ '+st.spvJour+' · 🌙 '+st.spvNuit+') · '+st.spvAstr+' astreinte'+(st.spvAstr>1?'s':'')+' · '+st.spvForm+' formation'+(st.spvForm>1?'s':'')+' · hors SPP';$('yCredit').textContent=fmtH(st.credit);
 }
